@@ -5,6 +5,7 @@ import { clientKey, getActiveSessionFromRequest } from "@/lib/admin/auth";
 import { readStore, writeStore } from "@/lib/admin/store";
 import { appendActivityEvent, makeActivityEvent } from "@/lib/admin/activity";
 import { invalidateStoreCache } from "@/lib/admin/public";
+import { validateStorePayload } from "@/lib/admin/validateStore";
 
 
 
@@ -38,25 +39,35 @@ export async function POST(req: NextRequest) {
       resetActivity?: boolean;
     };
 
+    // Validation sur liste blanche : types, énumérations, format de slug, URL
+    // d'images. Seules les collections réellement présentes dans le corps sont
+    // retournées — les autres conservent leur valeur courante (fusion partielle),
+    // au lieu d'être écrasées par une liste vide.
+    const parsed = validateStorePayload(body);
+    if (!parsed.ok) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 });
+    }
+    const { patch, keys } = parsed;
+
+    // Un corps ne portant aucune clé exploitable ne doit pas déclencher
+    // d'écriture (ni d'entrée dans le journal d'activité).
+    if (keys.length === 0 && !body.activityEvent && !body.resetActivity) {
+      return NextResponse.json({ error: "Payload invalide" }, { status: 400 });
+    }
 
     const current = await readStore();
     const candidate: AdminStore = {
-      formations: Array.isArray(body.formations) ? body.formations : [],
-      services: Array.isArray(body.services) ? body.services : [],
-      posts: Array.isArray(body.posts) ? body.posts : [],
-      partners: Array.isArray(body.partners) ? body.partners : [],
-      testimonials: Array.isArray(body.testimonials) ? body.testimonials : [],
+      formations: patch.formations ?? current.formations,
+      services: patch.services ?? current.services,
+      posts: patch.posts ?? current.posts,
+      partners: patch.partners ?? current.partners,
+      testimonials: patch.testimonials ?? current.testimonials,
 
+      enrollments: patch.enrollments ?? current.enrollments ?? [],
 
-      enrollments: Array.isArray(body.enrollments)
-        ? body.enrollments
-        : current.enrollments ?? [],
+      emailTemplates: patch.emailTemplates ?? current.emailTemplates,
 
-
-
-      emailTemplates: body.emailTemplates ?? current.emailTemplates,
-
-      content: body.content ?? current.content,
+      content: patch.content ?? current.content,
 
 
 
@@ -80,31 +91,9 @@ export async function POST(req: NextRequest) {
       updatedAt: body.updatedAt,
     };
 
-    const size =
-      candidate.formations.length +
-      candidate.services.length +
-      candidate.posts.length +
-      candidate.partners.length +
-      candidate.testimonials.length +
-      (candidate.enrollments ?? []).length;
-    // Un payload ne contenant QUE `resetActivity` (sans aucune donnée) est
-    // rejeté : le reset ne peut pas vider silencieusement tout le contenu.
-    const hasDataKeys = (
-      [
-        "formations",
-        "services",
-        "posts",
-        "partners",
-        "testimonials",
-        "enrollments",
-        "emailTemplates",
-        "content",
-      ] as const
-    ).some((k) => k in body);
-    if (size === 0 && !hasDataKeys) {
-      return NextResponse.json({ error: "Payload invalide" }, { status: 400 });
-    }
-    const store = await writeStore(candidate);
+    // La version précédente est archivée avant écrasement : le store vit dans
+    // une ligne unique, une écriture malheureuse serait sinon définitive.
+    const store = await writeStore(candidate, { previous: current });
 
 
 
