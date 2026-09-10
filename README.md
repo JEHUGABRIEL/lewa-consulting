@@ -159,7 +159,7 @@ Fonctionnement :
   d'ouvrir WhatsApp ; si l'enregistrement échoue (serveur injoignable), WhatsApp reste la
   solution de repli (jamais bloquant, timeout 5 s). L'endpoint valide les champs (nom,
   téléphone ≥ 8 chiffres, email formaté) et applique un **anti-spam** : 5 demandes par heure
-  et par IP (`data/enroll-limits.json`, purgé automatiquement).
+  et par IP (compteur partagé en base via `admin_rate_limits`, purgé automatiquement).
 - **Côté stockage** : les demandes sont enregistrées dans le champ `enrollments` du store
   (`admin_store` en base, miroir fichier). Le champ est créé automatiquement à la première
   lecture — aucune migration nécessaire.
