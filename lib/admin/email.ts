@@ -93,7 +93,13 @@ async function send(payload: EmailPayload): Promise<EmailResult> {
   }
 }
 
+// `title` est du TEXTE : il est échappé ici, pour que la protection ne dépende
+// pas de la vigilance de l'appelant. Le sujet des modèles personnalisables est
+// saisi par un admin et peut contenir des placeholders ({name}, {formation})
+// alimentés par le formulaire public — une charge HTML s'y glissait telle
+// quelle jusque dans le <h1>. `body`, lui, est du HTML déjà assemblé.
 function shell(title: string, body: string): string {
+  const safeTitle = escapeHtml(title);
   return `
     <div style="${BRAND_STYLE}">
       <div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #E5E0D4">
@@ -101,7 +107,7 @@ function shell(title: string, body: string): string {
           <p style="margin:0;color:#C99A2E;font-size:12px;letter-spacing:2px;text-transform:uppercase;font-weight:700">COSI LEWA Consulting</p>
         </div>
         <div style="padding:28px">
-          <h1 style="margin:0 0 12px;color:#0C2340;font-size:20px;font-family:Arial,Helvetica,sans-serif">${title}</h1>
+          <h1 style="margin:0 0 12px;color:#0C2340;font-size:20px;font-family:Arial,Helvetica,sans-serif">${safeTitle}</h1>
           ${body}
         </div>
         <div style="padding:14px 28px;background:#F4F2EC;color:#6b7280;font-size:11px">
