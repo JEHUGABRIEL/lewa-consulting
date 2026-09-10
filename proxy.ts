@@ -71,7 +71,13 @@ function rejectCsrf(request: NextRequest): NextResponse | null {
 
   // Dérive l'origin de confiance : SITE_URL en priorité, sinon Host de la
   // requête (fiable derrière un proxy comme Vercel qui contrôle le Host).
-  const siteUrl = process.env.SITE_URL?.replace(/\/+$/, "");
+  //
+  // `|| undefined` et non `??` : une SITE_URL *déclarée mais vide* — l'état
+  // obtenu en copiant .env.example, ou en laissant la variable blanche dans
+  // Vercel — n'est pas nullish. Avec `??` elle était conservée telle quelle,
+  // le repli sur Host n'avait jamais lieu, et la chaîne vide faisait sortir la
+  // fonction plus bas : tout le contrôle CSRF était silencieusement désactivé.
+  const siteUrl = process.env.SITE_URL?.trim().replace(/\/+$/, "") || undefined;
   const trustedOrigin =
     siteUrl ??
     (() => {
@@ -82,7 +88,15 @@ function rejectCsrf(request: NextRequest): NextResponse | null {
       return host ? `${proto}://${host}` : null;
     })();
 
-  if (!trustedOrigin) return null; // impossible de valider → on laisse passer
+  // Aucune origin de confiance dérivable (ni SITE_URL, ni en-tête Host) sur une
+  // mutation authentifiée : on refuse. Une garde qui n'arrive pas à décider doit
+  // fermer, pas ouvrir.
+  if (!trustedOrigin) {
+    return new NextResponse(
+      JSON.stringify({ error: "Requête refusée : origin de confiance indéterminable." }),
+      { status: 403, headers: { "Content-Type": "application/json" } },
+    );
+  }
 
   // Vérifie Origin puis Referer.
   const origin = request.headers.get("origin");
