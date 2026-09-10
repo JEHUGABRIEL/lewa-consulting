@@ -32,6 +32,7 @@ data/admin-store.json
 data/admin-login-attempts.json
 data/admin-users.json
 data/admin-otp-rate.json
+data/admin-store-versions.json
 data/enroll-limits.json
 
 # TypeScript

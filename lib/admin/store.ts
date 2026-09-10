@@ -279,7 +279,88 @@ export async function readStore(): Promise<AdminStore> {
   return store;
 }
 
-export async function writeStore(store: AdminStore): Promise<AdminStore> {
+// ---------------------------------------------------------------------------
+// Historisation
+//
+// Le store vit dans une ligne unique (`admin_store`, id « main ») : chaque
+// écriture écrase la précédente, sans filet. On conserve donc les VERSIONS_KEPT
+// dernières versions avant écrasement, pour pouvoir revenir en arrière après
+// une manipulation malheureuse ou une requête malformée.
+//
+// L'instantané n'est pris que sur les écritures de contenu du dashboard
+// (POST /api/admin) : le passer sur chaque writeStore inonderait l'historique,
+// puisque la soumission publique d'une demande d'inscription écrit elle aussi
+// dans le store.
+// ---------------------------------------------------------------------------
+
+const VERSIONS_KEPT = 20;
+const VERSIONS_FILE = path.join(DATA_DIR, "admin-store-versions.json");
+
+async function snapshotToDatabase(previous: AdminStore): Promise<void> {
+  const client = getClient();
+  const { error } = await client.from("admin_store_versions").insert({
+    store_id: STORE_ROW_ID,
+    data: previous,
+  });
+  if (error) throw error;
+
+  // Purge : ne garder que les VERSIONS_KEPT plus récentes.
+  const { data: keep, error: readError } = await client
+    .from("admin_store_versions")
+    .select("id")
+    .eq("store_id", STORE_ROW_ID)
+    .order("created_at", { ascending: false })
+    .limit(VERSIONS_KEPT);
+  if (readError) throw readError;
+  const ids = (keep as { id: number }[] | null)?.map((r) => r.id) ?? [];
+  if (ids.length === VERSIONS_KEPT) {
+    const { error: pruneError } = await client
+      .from("admin_store_versions")
+      .delete()
+      .eq("store_id", STORE_ROW_ID)
+      .not("id", "in", `(${ids.join(",")})`);
+    if (pruneError) throw pruneError;
+  }
+}
+
+async function snapshotToFile(previous: AdminStore): Promise<void> {
+  let versions: { at: string; data: AdminStore }[] = [];
+  try {
+    const raw = await fs.readFile(VERSIONS_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) versions = parsed;
+  } catch {
+    // Pas encore d'historique.
+  }
+  versions.unshift({ at: new Date().toISOString(), data: previous });
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  await fs.writeFile(
+    VERSIONS_FILE,
+    JSON.stringify(versions.slice(0, VERSIONS_KEPT), null, 2),
+    "utf-8",
+  );
+}
+
+// Best effort : une historisation en échec ne doit jamais empêcher l'admin
+// d'enregistrer son travail.
+async function snapshotStore(previous: AdminStore): Promise<void> {
+  try {
+    if (useDatabase) {
+      await snapshotToDatabase(previous);
+      return;
+    }
+    await snapshotToFile(previous);
+  } catch (err) {
+    console.error("[admin] historisation du store impossible (non bloquant) :", err);
+  }
+}
+
+export async function writeStore(
+  store: AdminStore,
+  options: { previous?: AdminStore } = {},
+): Promise<AdminStore> {
+  if (options.previous) await snapshotStore(options.previous);
+
   const withTimestamp: AdminStore = {
     ...store,
     updatedAt: new Date().toISOString(),
