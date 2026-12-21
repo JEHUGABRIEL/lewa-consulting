@@ -9,7 +9,6 @@ import BlurImage from "@/components/BlurImage";
 import CTASection from "@/components/CTASection";
 import EnrollButton from "@/components/EnrollButton";
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { routing } from "@/i18n/routing";
 import { getHeroBackgrounds } from "@/lib/heroBackgrounds";
 import {
   getPublicFormationBySlug,
@@ -17,13 +16,6 @@ import {
   getPublicFormationsByCategory,
 } from "@/lib/admin/public";
 type Props = { params: Promise<{ locale: string; slug: string }> };
-
-export async function generateStaticParams() {
-  const formations = await getPublicFormations();
-  return routing.locales.flatMap((locale) =>
-    formations.map((f) => ({ locale, slug: f.slug })),
-  );
-}
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, slug } = await params;

@@ -38,17 +38,21 @@
 
 
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmdirSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const NEXT_BIN = path.join(ROOT, "node_modules", "next", "dist", "bin", "next");
+const BACKEND_ROOT = path.resolve(process.env.LEWA_BACKEND_DIR || path.join(ROOT, "..", "lewa-consulting-backend"));
 const HOST = "127.0.0.1";
 const PORT = 3100 + Math.floor(Math.random() * 500);
 const BASE = `http://${HOST}:${PORT}`;
+const BACKEND_PORT = PORT + 1_000;
+const BACKEND_URL = `http://${HOST}:${BACKEND_PORT}`;
+const PROXY_SECRET = crypto.randomBytes(32).toString("hex");
 
 
 
@@ -160,36 +164,79 @@ async function pollPublicPage(pathname, predicate, timeoutMs = 60_000) {
   }
 }
 
+function startServer(root, port, env) {
+  const nextBin = path.join(root, "node_modules", "next", "dist", "bin", "next");
+  const server = spawn(process.execPath, [nextBin, "dev", "-p", String(port), "-H", HOST], {
+    cwd: root,
+    env: { ...process.env, ...env },
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  server.on("error", (error) => serverLogs.push(String(error)));
+  server.stdout.on("data", (data) => serverLogs.push(String(data)));
+  server.stderr.on("data", (data) => serverLogs.push(String(data)));
+  return server;
+}
+
+function stopServer(server) {
+  if (!server.pid) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill.exe", ["/PID", String(server.pid), "/T", "/F"], { stdio: "ignore" });
+    return;
+  }
+  try {
+    process.kill(-server.pid, "SIGTERM");
+  } catch {
+    server.kill("SIGTERM");
+  }
+}
+
 async function main() {
+  for (const root of [ROOT, BACKEND_ROOT]) {
+    readFileSync(path.join(root, "node_modules", "next", "package.json"));
+  }
   console.log(`Test E2E du parcours admin — ${BASE}\n`);
 
 
 
-  const server = spawn(
-    process.execPath,
-    [NEXT_BIN, "dev", "-p", String(PORT), "-H", HOST],
-    {
-      cwd: ROOT,
-      env: {
-        ...process.env,
-        ADMIN_USERNAME: USERNAME,
-        ADMIN_PASSWORD: PASSWORD,
-        ADMIN_SESSION_SECRET: SESSION_SECRET,
-        CRON_SECRET,
-        // Mode démo forcé : sans Resend, les envois sont « marqués livrés » de
-        // façon déterministe (aucune dépendance à un vrai envoi ni rejet de
-        // domaines réservés comme example.com dans les tests).
-        RESEND_API_KEY: "",
-      },
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
-  server.stdout.on("data", (d) => serverLogs.push(String(d)));
-  server.stderr.on("data", (d) => serverLogs.push(String(d)));
+  const dataDirectory = mkdtempSync(path.join(tmpdir(), "lewa-admin-e2e-"));
+  const backend = startServer(BACKEND_ROOT, BACKEND_PORT, {
+    ADMIN_USERNAME: USERNAME,
+    ADMIN_PASSWORD: PASSWORD,
+    ADMIN_SESSION_SECRET: SESSION_SECRET,
+    BACKEND_PROXY_SECRET: PROXY_SECRET,
+    CRON_SECRET,
+    LEWA_DATA_DIR: dataDirectory,
+    RESEND_API_KEY: "",
+    SUPABASE_URL: "",
+    SUPABASE_SECRET_KEY: "",
+    WHATSAPP_ACCESS_TOKEN: "",
+    WHATSAPP_PHONE_NUMBER_ID: "",
+  });
+  const frontend = startServer(ROOT, PORT, {
+    BACKEND_URL,
+    BACKEND_PROXY_SECRET: PROXY_SECRET,
+    SITE_URL: BASE,
+  });
 
   try {
     await waitForServer();
+
+    const direct = await fetch(BACKEND_URL + "/api/internal/content", {
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (direct.status === 403) {
+      ok("Backend direct → accès refusé sans le secret du relais");
+    } else {
+      fail("Backend direct → accès refusé", `statut ${direct.status}`);
+    }
+
+    const internal = await req("/api/internal/content");
+    if (internal.status === 404) {
+      ok("Frontend → endpoint interne absent des routes publiques");
+    } else {
+      fail("Frontend → endpoint interne absent", `statut ${internal.status}`);
+    }
 
 
     let res = await req("/admin");
@@ -1064,7 +1111,7 @@ async function main() {
     let logoutStore = null;
     try {
       logoutStore = JSON.parse(
-        readFileSync(path.join(ROOT, "data", "admin-store.json"), "utf-8"),
+        readFileSync(path.join(dataDirectory, "admin-store.json"), "utf-8"),
       );
     } catch {
 
@@ -1107,11 +1154,12 @@ async function main() {
     if (tail) console.error(`\n--- dernières lignes du serveur ---\n${tail}\n---------------------------------`);
   } finally {
 
-    try {
-      process.kill(-server.pid, "SIGTERM");
-    } catch {
-      server.kill("SIGTERM");
+    stopServer(frontend);
+    stopServer(backend);
+    for (const file of readdirSync(dataDirectory)) {
+      unlinkSync(path.join(dataDirectory, file));
     }
+    rmdirSync(dataDirectory);
   }
 
   console.log("");

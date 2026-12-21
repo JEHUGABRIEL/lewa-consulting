@@ -17,16 +17,8 @@ import {
 import { getPublicFormationBySlug } from "@/lib/admin/public";
 import { getHeroBackgrounds } from "@/lib/heroBackgrounds";
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { routing } from "@/i18n/routing";
 
 type Props = { params: Promise<{ locale: string; slug: string }> };
-
-export async function generateStaticParams() {
-  const services = await getPublicServices();
-  return routing.locales.flatMap((locale) =>
-    services.map((s) => ({ locale, slug: s.slug })),
-  );
-}
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, slug } = await params;

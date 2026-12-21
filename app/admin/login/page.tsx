@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getSessionFromCookies } from "@/lib/admin/auth";
+import { hasAdminSession } from "@/lib/backend";
 import LoginScreen from "@/components/admin/LoginScreen";
 
 
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 
 export default async function AdminLoginPage() {
-  const session = await getSessionFromCookies();
+  const session = await hasAdminSession(false);
   if (session) redirect("/admin");
 
   return <LoginScreen />;

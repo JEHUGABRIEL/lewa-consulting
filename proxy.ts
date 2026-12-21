@@ -1,7 +1,6 @@
 import createMiddleware from "next-intl/middleware";
 import { NextRequest, NextResponse } from "next/server";
-import { promises as fs } from "fs";
-import path from "path";
+import { getStore } from "./lib/admin/public";
 import { routing } from "./src/i18n/routing";
 import { allFormations } from "./lib/formations";
 import { servicesData } from "./lib/services";
@@ -187,46 +186,18 @@ const STATIC_SLUGS: Record<string, string[]> = {
   actualites: posts.map((p) => p.slug),
 };
 
-const STORE_FILE = path.join(process.cwd(), "data", "admin-store.json");
-
-
-const STORE_TTL_MS = 1_000;
-let storeSlugsCache: {
-  value: Record<string, string[]> | null;
-  at: number;
-} | null = null;
-
-
 async function readStoreSlugs(): Promise<Record<string, string[]> | null> {
-  const now = Date.now();
-  if (storeSlugsCache && now - storeSlugsCache.at < STORE_TTL_MS) {
-    return storeSlugsCache.value;
-  }
-  let value: Record<string, string[]> | null = null;
   try {
-    const raw = await fs.readFile(STORE_FILE, "utf-8");
-    const data = JSON.parse(raw) as {
-      formations?: { slug?: string }[];
-      services?: { slug?: string }[];
-      posts?: { slug?: string }[];
-    };
-    value = {
-      formations: (data.formations ?? []).map((i) => i.slug).filter(Boolean) as string[],
-      services: (data.services ?? []).map((i) => i.slug).filter(Boolean) as string[],
-      actualites: (data.posts ?? []).map((i) => i.slug).filter(Boolean) as string[],
+    const { formations, services, posts } = await getStore();
+    return {
+      formations: formations.map(({ slug }) => slug),
+      services: services.map(({ slug }) => slug),
+      actualites: posts.map(({ slug }) => slug),
     };
   } catch {
-    value = null;  
+    return null;
   }
-  storeSlugsCache = { value, at: now };
-  return value;
 }
-
-
-
-
-
-
 
 function isRscRequest(request: NextRequest): boolean {
   return request.headers.get("accept")?.includes("text/x-component") ?? false;

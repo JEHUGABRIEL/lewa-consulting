@@ -1,12 +1,9 @@
 import { getRequestConfig } from "next-intl/server";
 import { servicesData } from "@/lib/services";
 import { featuredFormations } from "@/lib/formations";
-import { getStore } from "@/lib/admin/public";
+import { getStore, type PublicContent } from "@/lib/admin/public";
 import { sanitizeHtml } from "@/lib/admin/sanitizeHtml";
-import {
-  CONTENT_LABEL_KEY_RE,
-  type AdminStore,
-} from "@/lib/admin/constants";
+import { CONTENT_LABEL_KEY_RE } from "@/lib/admin/constants";
 import fr from "../../messages/fr.json";
 import en from "../../messages/en.json";
 
@@ -161,7 +158,7 @@ function frPostTitle(slug: string): string {
 
 
 
-function mergeStoreMessages(messages: Nested, store: AdminStore, locale: string): Nested {
+function mergeStoreMessages(messages: Nested, store: PublicContent, locale: string): Nested {
   const next: Nested = { ...messages };
 
 
@@ -248,11 +245,7 @@ function mergeStoreMessages(messages: Nested, store: AdminStore, locale: string)
 
 
 
-  const content = (
-    store as {
-      content?: { fr?: Record<string, string>; en?: Record<string, string> };
-    }
-  ).content?.[locale as "fr" | "en"];
+  const content = store.content?.[locale as "fr" | "en"];
   if (content) {
     for (const [key, value] of Object.entries(content)) {
       if (!CONTENT_LABEL_KEY_RE.test(key)) {
@@ -282,9 +275,7 @@ export default getRequestConfig(async ({ requestLocale }) => {
 
 
   const store = await getStore();
-  const merged = store
-    ? mergeStoreMessages(messages as Nested, store, locale)
-    : messages;
+  const merged = mergeStoreMessages(messages as Nested, store, locale);
 
   return {
     locale,

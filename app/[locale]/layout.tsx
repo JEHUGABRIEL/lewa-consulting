@@ -35,19 +35,7 @@ const BASE_URL = "https://www.lewaconsultingroup.com";
 
 
 
-export function generateStaticParams() {
-  return routing.locales.map((locale) => ({ locale }));
-}
-
-
-
-
-export const dynamicParams = true;
-
-
-
-
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,

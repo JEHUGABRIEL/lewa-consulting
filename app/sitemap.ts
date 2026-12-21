@@ -6,6 +6,8 @@ import {
   getPublicServices,
 } from "@/lib/admin/public";
 
+export const dynamic = "force-dynamic";
+
 const BASE_URL = "https://www.lewaconsultingroup.com";
 const LOCALES = ["fr", "en"] as const;
 const NOW = new Date();

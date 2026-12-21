@@ -18,36 +18,27 @@ import {
 } from "@/lib/formations";
 import { servicesData, type ServiceItem } from "@/lib/services";
 import { posts as libPosts, type Post } from "@/lib/posts";
-import { partners as libPartners, type Partner } from "@/lib/partners";
+import type { Partner } from "@/lib/partners";
 import { testimonials as libTestimonials, type Testimonial } from "@/lib/testimonials";
-import { readStore } from "./store";
+import { cache } from "react";
+import { fetchBackend } from "@/lib/backend";
 import type { AdminStore } from "./constants";
 import fr from "../../messages/fr.json";
 import en from "../../messages/en.json";
 
 
-const STORE_TTL_MS = 5_000;
+export type PublicContent = Pick<
+  AdminStore,
+  "formations" | "services" | "posts" | "partners" | "testimonials" | "content"
+>;
 
-let cache: { store: AdminStore | null; at: number } | null = null;
-
-
-export async function getStore(): Promise<AdminStore | null> {
-  const now = Date.now();
-  if (cache && now - cache.at < STORE_TTL_MS) return cache.store;
-  let store: AdminStore | null = null;
-  try {
-    store = await readStore();
-  } catch {
-    store = null;
-  }
-  cache = { store, at: now };
-  return store;
-}
-
-
-export function invalidateStoreCache(): void {
-  cache = null;
-}
+export const getStore = cache(async (): Promise<PublicContent> => {
+  const response = await fetchBackend("/api/internal/content", {
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error("Le contenu du site est indisponible.");
+  return response.json();
+});
 
 // Soft delete : un élément de la corbeille (`deletedAt` posé) n'est jamais
 // rendu public. On l'exclut à la fois des items du store et des données
@@ -65,11 +56,10 @@ function deletedSlugs(items: { slug: string; deletedAt?: string }[]): Set<string
 
 export async function getPublicFormations(): Promise<FormationRow[]> {
   const store = await getStore();
-  const removed = deletedSlugs(store?.formations ?? []);
+  const removed = deletedSlugs(store.formations);
   const rows: FormationRow[] = allFormations
     .filter((f) => !removed.has(f.slug))
     .map((f) => ({ ...f }));
-  if (!store) return rows;
 
   const bySlug = new Map(rows.map((f) => [f.slug, f]));
   for (const item of store.formations) {
@@ -110,11 +100,10 @@ export async function getPublicFormationsByCategory(
 
 export async function getPublicFeaturedFormations(): Promise<FeaturedFormation[]> {
   const store = await getStore();
-  const removed = deletedSlugs(store?.formations ?? []);
+  const removed = deletedSlugs(store.formations);
   const featured = libFeaturedFormations
     .filter((f) => !removed.has(f.slug))
     .map((f) => ({ ...f }));
-  if (!store) return featured;
 
   const bySlug = new Map(store.formations.filter((f) => !isDeleted(f)).map((f) => [f.slug, f]));
 
@@ -167,11 +156,10 @@ export async function getPublicFeaturedFormations(): Promise<FeaturedFormation[]
 
 export async function getPublicServices(): Promise<ServiceItem[]> {
   const store = await getStore();
-  const removed = deletedSlugs(store?.services ?? []);
+  const removed = deletedSlugs(store.services);
   const items: ServiceItem[] = servicesData
     .filter((s) => !removed.has(s.slug))
     .map((s) => ({ ...s }));
-  if (!store) return items;
 
   const bySlug = new Map(items.map((s) => [s.slug, s]));
   for (const item of store.services) {
@@ -202,11 +190,10 @@ export async function getPublicServiceBySlug(
 
 export async function getPublicPosts(): Promise<Post[]> {
   const store = await getStore();
-  const removed = deletedSlugs(store?.posts ?? []);
+  const removed = deletedSlugs(store.posts);
   const items: Post[] = libPosts
     .filter((p) => !removed.has(p.slug))
     .map((p) => ({ ...p }));
-  if (!store) return items;
 
   const bySlug = new Map(items.map((p) => [p.slug, p]));
   const touched = new Map<string, string>();
@@ -253,7 +240,6 @@ export async function getPublicPostBySlug(
 
 export async function getPublicPartners(): Promise<Partner[]> {
   const store = await getStore();
-  if (!store) return libPartners;
   return store.partners
     .filter((p) => !isDeleted(p))
     .map((p) => ({
@@ -310,15 +296,13 @@ export async function getPublicTestimonials(
   locale: "fr" | "en",
 ): Promise<PublicTestimonial[]> {
   const store = await getStore();
-  const base: Testimonial[] = store
-    ? store.testimonials
+  const base: Testimonial[] = store.testimonials
         .filter((t) => !isDeleted(t))
         .map((t) => ({
           name: t.name,
           image: t.image,
           imageAlt: t.imageAlt,
-        }))
-    : libTestimonials;
+        }));
 
   const { byName, byImage } = buildTestimonialIndex(locale);
   return base.map((t) => {

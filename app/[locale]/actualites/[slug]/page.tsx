@@ -8,17 +8,9 @@ import PostIllustration from "@/components/PostIllustration";
 import HeroSlider from "@/components/HeroSlider";
 import { getPublicPosts, getPublicPostBySlug } from "@/lib/admin/public";
 import { getHeroBackgrounds } from "@/lib/heroBackgrounds";
-import { routing } from "@/i18n/routing";
 import { setRequestLocale } from "next-intl/server";
 
 type Props = { params: Promise<{ locale: string; slug: string }> };
-
-export async function generateStaticParams() {
-  const posts = await getPublicPosts();
-  return routing.locales.flatMap((locale) =>
-    posts.map((p) => ({ locale, slug: p.slug })),
-  );
-}
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, slug } = await params;

@@ -37,7 +37,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const ZONE_DIRS = ["app/admin", "app/api/admin", "components/admin", "lib/admin"];
+const ZONE_DIRS = ["app/admin", "components/admin", "lib/admin"];
 const FILE_RE = /\.(ts|tsx|js|jsx|mjs)$/;
 
 
