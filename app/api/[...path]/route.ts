@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchBackend, SESSION_COOKIE } from "@/lib/backend";
+import { BackendRequestError, fetchBackend, SESSION_COOKIE } from "@/lib/backend";
 
 async function forward(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -49,7 +49,11 @@ async function forward(request: NextRequest) {
       responseHeaders.append("set-cookie", cookie);
     }
     return new NextResponse(upstream.body, { status: upstream.status, headers: responseHeaders });
-  } catch {
+  } catch (error) {
+    console.error(
+      "[backend] Échec du relais",
+      error instanceof BackendRequestError ? error.message : "Erreur inattendue.",
+    );
     return NextResponse.json({ error: "Service indisponible" }, {
       status: 502,
       headers: { "Cache-Control": "no-store" },
